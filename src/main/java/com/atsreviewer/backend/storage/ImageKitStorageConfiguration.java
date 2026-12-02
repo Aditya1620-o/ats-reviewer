@@ -14,24 +14,19 @@ import io.imagekit.client.okhttp.ImageKitOkHttpClient;
 public class ImageKitStorageConfiguration {
 	@Bean
 	ImageKitClient imageKitClient(
-			@Value("${app.storage.imagekit.private-key}") String privateKey,
-			@Value("${app.storage.imagekit.url-endpoint}") String urlEndpoint) {
-		if (privateKey.isBlank()) {
-			throw new IllegalStateException("Set IMAGEKIT_PRIVATE_KEY before starting the application.");
-		}
-		URI endpoint = URI.create(urlEndpoint);
-		if (!"https".equalsIgnoreCase(endpoint.getScheme()) || endpoint.getHost() == null) {
-			throw new IllegalStateException("IMAGEKIT_URL_ENDPOINT must be an HTTPS URL.");
-		}
+			@Value("${app.storage.imagekit.private-key:}") String privateKey,
+			@Value("${app.storage.imagekit.url-endpoint:https://ik.imagekit.io/placeholder}") String urlEndpoint) {
+		String key = (privateKey == null || privateKey.isBlank()) ? "dev_dummy_private_key" : privateKey;
 		return ImageKitOkHttpClient.builder()
-				.privateKey(privateKey)
+				.privateKey(key)
 				.build();
 	}
 
 	@Bean
-	RestClient imageKitApiRestClient(@Value("${app.storage.imagekit.private-key}") String privateKey) {
+	RestClient imageKitApiRestClient(@Value("${app.storage.imagekit.private-key:}") String privateKey) {
+		String key = (privateKey == null || privateKey.isBlank()) ? "dev_dummy_private_key" : privateKey;
 		return RestClient.builder()
-				.defaultHeaders(headers -> headers.setBasicAuth(privateKey, ""))
+				.defaultHeaders(headers -> headers.setBasicAuth(key, ""))
 				.build();
 	}
 

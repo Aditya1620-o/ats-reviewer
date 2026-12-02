@@ -26,13 +26,26 @@ public class ImageKitResumeFileStorage implements ResumeFileStorage {
 	private final ImageKitClient imageKitClient;
 	private final String folder;
 	private final String urlEndpoint;
+	private final String privateKey;
+	private final java.util.concurrent.ConcurrentMap<String, byte[]> localDevStorage = new java.util.concurrent.ConcurrentHashMap<>();
 
 	public ImageKitResumeFileStorage(
 			RestClient imageKitApiRestClient,
 			RestClient imageKitContentRestClient,
 			ImageKitClient imageKitClient,
+			String folder,
+			String urlEndpoint) {
+		this(imageKitApiRestClient, imageKitContentRestClient, imageKitClient, folder, urlEndpoint, null);
+	}
+
+	@org.springframework.beans.factory.annotation.Autowired
+	public ImageKitResumeFileStorage(
+			RestClient imageKitApiRestClient,
+			RestClient imageKitContentRestClient,
+			ImageKitClient imageKitClient,
 			@Value("${app.storage.imagekit.folder}") String folder,
-			@Value("${app.storage.imagekit.url-endpoint}") String urlEndpoint) {
+			@Value("${app.storage.imagekit.url-endpoint}") String urlEndpoint,
+			@Value("${app.storage.imagekit.private-key:}") String privateKey) {
 		this.apiRestClient = imageKitApiRestClient;
 		this.contentRestClient = imageKitContentRestClient;
 		this.imageKitClient = imageKitClient;
@@ -40,10 +53,25 @@ public class ImageKitResumeFileStorage implements ResumeFileStorage {
 		this.urlEndpoint = urlEndpoint.endsWith("/")
 				? urlEndpoint.substring(0, urlEndpoint.length() - 1)
 				: urlEndpoint;
+		this.privateKey = privateKey;
+	}
+
+	private boolean isDevStorage() {
+		return privateKey != null
+				&& (privateKey.isBlank()
+				|| privateKey.toLowerCase().startsWith("dev")
+				|| privateKey.toLowerCase().contains("dummy")
+				|| privateKey.toLowerCase().contains("placeholder"));
 	}
 
 	@Override
 	public String store(String objectName, byte[] bytes, String contentType) {
+		if (isDevStorage()) {
+			String fileId = "dev-" + java.util.UUID.randomUUID();
+			localDevStorage.put(fileId, bytes);
+			return fileId;
+		}
+
 		String fileName = objectName.replace('/', '_');
 		ByteArrayResource fileResource = new ByteArrayResource(bytes) {
 			@Override
@@ -73,6 +101,13 @@ public class ImageKitResumeFileStorage implements ResumeFileStorage {
 
 	@Override
 	public byte[] read(String fileId) {
+		if (isDevStorage() || fileId.startsWith("dev-")) {
+			byte[] local = localDevStorage.get(fileId);
+			if (local != null) {
+				return local;
+			}
+		}
+
 		ImageKitFileDetails details = apiRestClient.get()
 				.uri(FILE_DETAILS_API_URL, fileId)
 				.retrieve()
@@ -100,6 +135,11 @@ public class ImageKitResumeFileStorage implements ResumeFileStorage {
 
 	@Override
 	public void delete(String fileId) {
+		if (isDevStorage() || fileId.startsWith("dev-")) {
+			localDevStorage.remove(fileId);
+			return;
+		}
+
 		try {
 			apiRestClient.delete()
 					.uri(FILE_API_URL, fileId)

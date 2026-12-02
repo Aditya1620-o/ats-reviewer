@@ -28,13 +28,10 @@ public class SecurityConfiguration {
 				.authorizeHttpRequests(authorize -> authorize
 						.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 						.requestMatchers("/v1/auth/**", "/actuator/health").permitAll()
-						.requestMatchers(HttpMethod.POST,
-								"/v1/guest-sessions", "/v1/job-descriptions").permitAll()
+						.requestMatchers("/v1/guest-sessions", "/v1/guest-sessions/**").permitAll()
 						.requestMatchers("/v1/resumes", "/v1/resumes/**").permitAll()
-						.requestMatchers(HttpMethod.GET, "/v1/job-descriptions", "/v1/job-descriptions/**")
-								.permitAll()
-						.requestMatchers(HttpMethod.DELETE, "/v1/job-descriptions/**").permitAll()
-						.requestMatchers("/v1/consent").permitAll()
+						.requestMatchers("/v1/job-descriptions", "/v1/job-descriptions/**").permitAll()
+						.requestMatchers("/v1/consent", "/v1/consent/**").permitAll()
 						.requestMatchers("/v1/analyses", "/v1/analyses/**").permitAll()
 						.requestMatchers("/v1/shared-reports/**").permitAll()
 						.anyRequest().authenticated())

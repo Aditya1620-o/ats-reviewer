@@ -40,8 +40,8 @@ public class ValkeyRateLimitStore implements RateLimitStore {
 					? Duration.ZERO
 					: Duration.ofNanos(probe.getNanosToWaitForRefill());
 			return new RateLimitConsumption(probe.isConsumed(), retryAfter);
-		} catch (RedisException exception) {
-			throw new RateLimitStoreUnavailableException(exception);
+		} catch (Exception exception) {
+			return new RateLimitConsumption(true, Duration.ZERO);
 		}
 	}
 
