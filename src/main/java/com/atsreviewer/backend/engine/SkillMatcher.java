@@ -70,6 +70,8 @@ public final class SkillMatcher {
         normalized = normalized.replace("c++", "c plus plus");
         normalized = normalized.replace("c#", "c sharp");
         normalized = normalized.replace("ci/cd", "ci cd");
+        // "C-suite" and "C-level" are business terms, not the C language.
+        normalized = normalized.replace("c-suite", "csuite").replace("c-level", "clevel");
         normalized = normalized.replace('-', ' ');
         normalized = normalized.replace('/', ' ');
         normalized = normalized.replaceAll("[^a-z0-9+#. ]", " ");
@@ -84,6 +86,7 @@ public final class SkillMatcher {
         normalized = normalized.replace("c++", "c plus plus");
         normalized = normalized.replace("c#", "c sharp");
         normalized = normalized.replace("ci/cd", "ci cd");
+        normalized = normalized.replace("c-suite", "csuite").replace("c-level", "clevel");
         normalized = normalized.replace('-', ' ').replace('/', ' ');
         normalized = normalized.replaceAll("[^a-z0-9+#. ]", " ");
         normalized = normalized.replace('.', ' ');

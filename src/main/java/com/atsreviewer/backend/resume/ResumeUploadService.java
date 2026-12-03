@@ -28,6 +28,10 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.atsreviewer.backend.consent.ConsentService;
 import com.atsreviewer.backend.engine.extract.ResumeParser;
+import com.atsreviewer.backend.engine.model.ParsedResume;
+import com.atsreviewer.backend.engine.model.Section;
+import com.atsreviewer.backend.engine.model.TextBlock;
+import com.atsreviewer.backend.resume.ResumeUploadDtos.ParsedVersionResponse;
 import com.atsreviewer.backend.resume.ResumeUploadDtos.ResumeSummary;
 import com.atsreviewer.backend.resume.ResumeUploadDtos.ResumeUploadResponse;
 import com.atsreviewer.backend.resume.ResumeUploadDtos.ResumeVersionSummary;
@@ -232,6 +236,64 @@ public class ResumeUploadService {
 		return results.getFirst();
 	}
 
+	/**
+	 * Re-reads a stored version and returns what the parser extracts from it, so users can see
+	 * exactly which text and sections the scoring engine works from.
+	 */
+	public ParsedVersionResponse parsedView(UUID resumeId, UUID versionId, UUID userId, UUID guestSessionId) {
+		validateOwner(userId, guestSessionId);
+		String ownerColumn = userId != null ? "user_id" : "guest_session_id";
+		StoredVersion version = jdbcClient.sql("""
+				SELECT rv.storage_file_id, rv.mime, rv.version_no
+				FROM resume_versions rv
+				JOIN resumes r ON r.id = rv.resume_id
+				WHERE rv.id = :versionId AND r.id = :resumeId AND r.%s = :ownerId
+				""".formatted(ownerColumn))
+			.param("versionId", versionId)
+			.param("resumeId", resumeId)
+			.param("ownerId", userId != null ? userId : guestSessionId)
+			.query((resultSet, rowNumber) -> new StoredVersion(
+					resultSet.getString("storage_file_id"),
+					resultSet.getString("mime"),
+					resultSet.getInt("version_no")))
+			.optional()
+			.orElseThrow(() -> new ResumeUploadException(HttpStatus.NOT_FOUND, "RESUME_VERSION_NOT_FOUND",
+					"The resume version was not found."));
+
+		byte[] bytes;
+		try {
+			bytes = fileStorage.read(version.storageFileId());
+		} catch (RestClientException exception) {
+			throw new ResumeUploadException(HttpStatus.SERVICE_UNAVAILABLE, "FILE_STORAGE_UNAVAILABLE",
+					"The resume storage service is unavailable.", exception);
+		}
+
+		ParsedResume parsed;
+		try {
+			parsed = resumeParser.parse(version.mime(), bytes);
+		} catch (IOException | IllegalArgumentException | POIXMLException exception) {
+			throw new ResumeUploadException(HttpStatus.UNPROCESSABLE_ENTITY, "UNREADABLE_FILE",
+					"The stored file could not be parsed.");
+		}
+
+		StringBuilder text = new StringBuilder();
+		for (TextBlock block : parsed.blocks()) {
+			if (!text.isEmpty()) {
+				text.append('\n');
+			}
+			text.append(block.text());
+		}
+		Map<String, String> sections = new LinkedHashMap<>();
+		for (Section section : Section.values()) {
+			String sectionText = parsed.sections().get(section);
+			if (sectionText != null && !sectionText.isBlank()) {
+				sections.put(section.name().toLowerCase(Locale.ROOT), sectionText);
+			}
+		}
+		return new ParsedVersionResponse(
+				resumeId, versionId, version.versionNo(), text.toString(), sections, parsed.warnings());
+	}
+
 	@Transactional
 	public void delete(UUID resumeId, UUID userId, UUID guestSessionId) {
 		validateOwner(userId, guestSessionId);
@@ -419,6 +481,9 @@ public class ResumeUploadService {
 	private ResumeUploadException resumeNotFound() {
 		return new ResumeUploadException(HttpStatus.NOT_FOUND, "RESUME_NOT_FOUND",
 				"The resume was not found.");
+	}
+
+	private record StoredVersion(String storageFileId, String mime, int versionNo) {
 	}
 
 	private record JoinedResumeRow(

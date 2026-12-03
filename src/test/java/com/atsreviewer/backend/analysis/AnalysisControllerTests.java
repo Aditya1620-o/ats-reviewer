@@ -295,6 +295,29 @@ class AnalysisControllerTests {
 			.andExpect(jsonPath("$.error_code").doesNotExist());
 	}
 
+	@Test
+	void listsOnlyTheOwnersAnalysesWithVersionAndJobDetails() throws Exception {
+		Fixture owner = createFixture();
+		Fixture otherOwner = createFixture();
+		UUID analysisId = createAnalysis(owner);
+
+		mockMvc.perform(withOwner(get("/v1/analyses"), owner))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.length()").value(1))
+			.andExpect(jsonPath("$[0].id").value(analysisId.toString()))
+			.andExpect(jsonPath("$[0].resume_version_id").value(owner.resumeVersionId().toString()))
+			.andExpect(jsonPath("$[0].version_no").value(1))
+			.andExpect(jsonPath("$[0].job_description_title").value("Test JD"));
+
+		mockMvc.perform(withOwner(get("/v1/analyses"), otherOwner))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.length()").value(0));
+
+		mockMvc.perform(withOwner(get("/v1/analyses").param("resume_id", UUID.randomUUID().toString()), owner))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.length()").value(0));
+	}
+
 	private UUID createAnalysis(Fixture owner) throws Exception {
 		MvcResult result = mockMvc.perform(withOwner(post("/v1/analyses"), owner)
 				.contentType(MediaType.APPLICATION_JSON)

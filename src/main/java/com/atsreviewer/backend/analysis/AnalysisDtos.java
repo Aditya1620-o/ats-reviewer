@@ -32,6 +32,23 @@ public final class AnalysisDtos {
 		}
 	}
 
+	/** One row of a résumé's analysis history, used to compare versions against the same job. */
+	@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+	public record Summary(
+			UUID id,
+			String status,
+			BigDecimal score,
+			String errorCode,
+			String engineVersion,
+			UUID resumeId,
+			UUID resumeVersionId,
+			int versionNo,
+			UUID jobDescriptionId,
+			String jobDescriptionTitle,
+			Instant createdAt,
+			Instant finishedAt) {
+	}
+
 	@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 	public record Item(
 			int skillId,

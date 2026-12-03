@@ -1,79 +1,73 @@
 package com.atsreviewer.backend.engine.extract;
 
 import com.atsreviewer.backend.engine.model.ParsedResume;
-import com.atsreviewer.backend.engine.model.Section;
 import com.atsreviewer.backend.engine.model.TextBlock;
+import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableCell;
+import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
 public final class DocxExtractor {
+    private static final int MAX_TABLE_DEPTH = 5;
+
     public ParsedResume extract(byte[] docxBytes) throws IOException {
         if (docxBytes == null || docxBytes.length == 0) {
             throw new IllegalArgumentException("DOCX bytes cannot be empty");
         }
 
         List<TextBlock> blocks = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
         try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(docxBytes))) {
-            for (XWPFParagraph paragraph : document.getParagraphs()) {
-                String text = paragraph.getText().trim();
-                if (!text.isEmpty()) {
-                    blocks.add(new TextBlock(text, 1, 0, 0, 0, 0));
-                }
+            boolean[] sawTable = {false};
+            readBody(document.getBodyElements(), blocks, sawTable, 0);
+            if (sawTable[0]) {
+                warnings.add("TABLE_LAYOUT");
+            }
+            if (document.getDocument().xmlText().contains("txbxContent")) {
+                // Many parsers skip text boxes entirely; their text is not read here either.
+                warnings.add("TEXT_BOXES");
             }
         }
 
-        List<String> warnings = blocks.isEmpty()
-                ? List.of("NO_TEXT_EXTRACTED")
-                : List.of();
-
-        return new ParsedResume(blocks, groupSections(blocks), warnings);
+        if (blocks.isEmpty()) {
+            warnings.add("NO_TEXT_EXTRACTED");
+        }
+        return new ParsedResume(blocks, SectionDetector.group(blocks), List.copyOf(warnings));
     }
 
-    private Map<Section, String> groupSections(List<TextBlock> blocks) {
-        Map<Section, String> sections = new EnumMap<>(Section.class);
-        Section current = Section.OTHER;
-        StringBuilder currentText = new StringBuilder();
-
-        for (TextBlock block : blocks) {
-            String text = block.text().trim();
-            Section heading = findHeading(text);
-            if (heading != null) {
-                saveSection(sections, current, currentText);
-                current = heading;
-                currentText = new StringBuilder();
-            } else {
-                if (!currentText.isEmpty()) {
-                    currentText.append('\n');
+    private void readBody(List<IBodyElement> elements, List<TextBlock> blocks, boolean[] sawTable, int depth) {
+        for (IBodyElement element : elements) {
+            if (element instanceof XWPFParagraph paragraph) {
+                addParagraph(paragraph, blocks);
+            } else if (element instanceof XWPFTable table && depth < MAX_TABLE_DEPTH) {
+                sawTable[0] = true;
+                for (XWPFTableRow row : table.getRows()) {
+                    for (XWPFTableCell cell : row.getTableCells()) {
+                        readBody(cell.getBodyElements(), blocks, sawTable, depth + 1);
+                    }
                 }
-                currentText.append(text);
             }
         }
-        saveSection(sections, current, currentText);
-
-        return sections;
     }
 
-    private Section findHeading(String text) {
-        String heading = text.toLowerCase(Locale.ROOT).replaceAll("[^a-z ]", "").trim();
-        if (heading.equals("experience") || heading.startsWith("work experience")
-                || heading.startsWith("professional experience")) return Section.EXPERIENCE;
-        if (heading.equals("projects") || heading.startsWith("personal projects")) return Section.PROJECTS;
-        if (heading.equals("skills") || heading.startsWith("technical skills")) return Section.SKILLS;
-        if (heading.equals("education") || heading.startsWith("academic education")) return Section.EDUCATION;
-        return null;
-    }
-
-    private void saveSection(Map<Section, String> sections, Section section, StringBuilder text) {
-        if (!text.isEmpty()) {
-            sections.merge(section, text.toString(), (oldText, newText) -> oldText + "\n" + newText);
+    private void addParagraph(XWPFParagraph paragraph, List<TextBlock> blocks) {
+        String text = paragraph.getText();
+        if (text == null) {
+            return;
+        }
+        // Soft line breaks and tabs inside one paragraph still separate distinct lines of text.
+        for (String line : text.split("[\\r\\n\\u000B]+")) {
+            String trimmed = line.replace('\t', ' ').trim();
+            if (!trimmed.isEmpty()) {
+                blocks.add(new TextBlock(trimmed, 1, 0, 0, 0, 0));
+            }
         }
     }
 }

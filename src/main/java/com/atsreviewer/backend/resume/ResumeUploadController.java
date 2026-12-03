@@ -21,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.atsreviewer.backend.guest.GuestSessionService;
 import com.atsreviewer.backend.ratelimit.RateLimiter;
+import com.atsreviewer.backend.resume.ResumeUploadDtos.ParsedVersionResponse;
 import com.atsreviewer.backend.resume.ResumeUploadDtos.ResumeSummary;
 import com.atsreviewer.backend.resume.ResumeUploadDtos.ResumeUploadResponse;
 
@@ -79,6 +80,16 @@ public class ResumeUploadController {
 			Authentication authentication) {
 		Owner owner = resolveOwner(authentication, guestCookie);
 		return resumeUploadService.findById(id, owner.userId(), owner.guestSessionId());
+	}
+
+	@GetMapping("/{id}/versions/{versionId}/parsed")
+	public ParsedVersionResponse parsedVersion(
+			@PathVariable UUID id,
+			@PathVariable UUID versionId,
+			@CookieValue(name = GuestSessionService.COOKIE_NAME, required = false) String guestCookie,
+			Authentication authentication) {
+		Owner owner = resolveOwner(authentication, guestCookie);
+		return resumeUploadService.parsedView(id, versionId, owner.userId(), owner.guestSessionId());
 	}
 
 	@DeleteMapping("/{id}")

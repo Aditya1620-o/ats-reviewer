@@ -1,7 +1,10 @@
 package com.atsreviewer.backend.resume;
 
 import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import tools.jackson.databind.PropertyNamingStrategies;
@@ -42,6 +45,21 @@ public final class ResumeUploadDtos {
 			List<ResumeVersionSummary> versions) {
 		public ResumeSummary {
 			versions = List.copyOf(versions);
+		}
+	}
+
+	/** What a parser can read from one résumé version: plain text, sections and layout warnings. */
+	@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+	public record ParsedVersionResponse(
+			UUID resumeId,
+			UUID versionId,
+			int versionNo,
+			String text,
+			Map<String, String> sections,
+			List<String> warnings) {
+		public ParsedVersionResponse {
+			sections = Collections.unmodifiableMap(new LinkedHashMap<>(sections));
+			warnings = List.copyOf(warnings);
 		}
 	}
 }

@@ -261,6 +261,40 @@ class ResumeUploadControllerTests {
 			.andExpect(status().isNotFound());
 	}
 
+	@Test
+	void showsTheParsedTextSectionsAndWarningsOfAnOwnedVersion() throws Exception {
+		String guestCookie = createGuestCookie();
+		byte[] docx = sectionedDocx();
+		when(fileStorage.store(anyString(), any(byte[].class), anyString())).thenReturn("parsed-file");
+		when(fileStorage.read("parsed-file")).thenReturn(docx);
+
+		MvcResult upload = mockMvc.perform(multipart("/v1/resumes")
+				.file(new MockMultipartFile(
+						"file",
+						"cv.docx",
+						"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+						docx))
+				.cookie(new jakarta.servlet.http.Cookie(GuestSessionService.COOKIE_NAME, guestCookie)))
+			.andExpect(status().isCreated())
+			.andReturn();
+		var uploaded = objectMapper.readTree(upload.getResponse().getContentAsString());
+		String resumeId = uploaded.path("resume_id").stringValue();
+		String versionId = uploaded.path("version_id").stringValue();
+
+		mockMvc.perform(get("/v1/resumes/{id}/versions/{versionId}/parsed", resumeId, versionId)
+				.cookie(new jakarta.servlet.http.Cookie(GuestSessionService.COOKIE_NAME, guestCookie)))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.version_no").value(1))
+			.andExpect(jsonPath("$.sections.experience").value("Built Java services"))
+			.andExpect(jsonPath("$.sections.skills").value("Docker, Kubernetes"))
+			.andExpect(jsonPath("$.warnings[0]").value("TABLE_LAYOUT"));
+
+		mockMvc.perform(get("/v1/resumes/{id}/versions/{versionId}/parsed", resumeId, versionId)
+				.cookie(new jakarta.servlet.http.Cookie(GuestSessionService.COOKIE_NAME, createGuestCookie())))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.error.code").value("RESUME_VERSION_NOT_FOUND"));
+	}
+
 	private String createGuestCookieWithoutConsent() throws Exception {
 		MvcResult result = mockMvc.perform(post("/v1/guest-sessions")
 				.contentType(MediaType.APPLICATION_JSON)
@@ -309,6 +343,19 @@ class ResumeUploadControllerTests {
 				ByteArrayOutputStream output = new ByteArrayOutputStream()) {
 			document.addPage(new PDPage());
 			document.save(output);
+			return output.toByteArray();
+		}
+	}
+
+	private byte[] sectionedDocx() throws Exception {
+		try (XWPFDocument document = new XWPFDocument();
+				ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+			document.createParagraph().createRun().setText("Experience");
+			document.createParagraph().createRun().setText("Built Java services");
+			var table = document.createTable(1, 2);
+			table.getRow(0).getCell(0).setText("Skills");
+			table.getRow(0).getCell(1).setText("Docker, Kubernetes");
+			document.write(output);
 			return output.toByteArray();
 		}
 	}

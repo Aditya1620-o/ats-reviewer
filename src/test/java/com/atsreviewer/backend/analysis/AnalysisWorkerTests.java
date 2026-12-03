@@ -120,6 +120,42 @@ class AnalysisWorkerTests {
 				.single());
 	}
 
+	@Test
+	void requeuesAnalysesStuckInProcessingAndFailsThemOnTheLastAttempt() {
+		Fixture retryable = createFixture();
+		Fixture exhausted = createFixture();
+		Timestamp longAgo = Timestamp.from(Instant.now().minusSeconds(15 * 60));
+		jdbcClient.sql("UPDATE analyses SET started_at = :startedAt, attempts = 1 WHERE id = :id")
+				.param("startedAt", longAgo)
+				.param("id", retryable.analysisId())
+				.update();
+		jdbcClient.sql("UPDATE analyses SET started_at = :startedAt, attempts = 3 WHERE id = :id")
+				.param("startedAt", longAgo)
+				.param("id", exhausted.analysisId())
+				.update();
+
+		worker.requeueStuckAnalyses();
+
+		assertEquals("queued", statusOf(retryable.analysisId()));
+		assertEquals("failed", statusOf(exhausted.analysisId()));
+	}
+
+	@Test
+	void permanentFailuresAreNotRetried() {
+		Fixture fixture = createFixture();
+
+		worker.saveFailure(fixture.analysisId(), AnalysisWorker.NO_TEXT_EXTRACTED, true);
+
+		assertEquals("failed", statusOf(fixture.analysisId()));
+	}
+
+	private String statusOf(UUID analysisId) {
+		return jdbcClient.sql("SELECT status FROM analyses WHERE id = :id")
+				.param("id", analysisId)
+				.query((resultSet, rowNumber) -> resultSet.getString("status"))
+				.single();
+	}
+
 	private Fixture createFixture() {
 		UUID userId = UUID.randomUUID();
 		jdbcClient.sql("""

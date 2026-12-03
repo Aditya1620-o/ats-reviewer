@@ -1,5 +1,6 @@
 package com.atsreviewer.backend.analysis;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -12,10 +13,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.atsreviewer.backend.analysis.AnalysisDtos.CreateRequest;
 import com.atsreviewer.backend.analysis.AnalysisDtos.Response;
+import com.atsreviewer.backend.analysis.AnalysisDtos.Summary;
 import com.atsreviewer.backend.guest.GuestSessionService;
 import com.atsreviewer.backend.ratelimit.RateLimiter;
 
@@ -47,6 +50,15 @@ public class AnalysisController {
 		rateLimiter.checkAnalysis(owner.userId(), owner.guestSessionId(), servletRequest.getRemoteAddr());
 		return ResponseEntity.status(HttpStatus.ACCEPTED)
 				.body(analysisService.create(owner.userId(), owner.guestSessionId(), request));
+	}
+
+	@GetMapping
+	public List<Summary> list(
+			@RequestParam(name = "resume_id", required = false) UUID resumeId,
+			@CookieValue(name = GuestSessionService.COOKIE_NAME, required = false) String guestCookie,
+			Authentication authentication) {
+		Owner owner = resolveOwner(authentication, guestCookie);
+		return analysisService.list(owner.userId(), owner.guestSessionId(), resumeId);
 	}
 
 	@GetMapping("/{id}")

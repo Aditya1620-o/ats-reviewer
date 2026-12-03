@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.atsreviewer.backend.analysis.AnalysisDtos.CreateRequest;
 import com.atsreviewer.backend.analysis.AnalysisDtos.Item;
 import com.atsreviewer.backend.analysis.AnalysisDtos.Response;
+import com.atsreviewer.backend.analysis.AnalysisDtos.Summary;
 import com.atsreviewer.backend.engine.Scorer;
 
 @Service
@@ -83,6 +84,48 @@ public class AnalysisService {
 		validateOwner(userId, guestSessionId);
 		return loadOwnedAnalysis(userId, guestSessionId, analysisId)
 				.orElseThrow(() -> analysisNotFound());
+	}
+
+	/** Lists the owner's analyses, newest first, optionally for one résumé only. */
+	public List<Summary> list(UUID userId, UUID guestSessionId, UUID resumeId) {
+		validateOwner(userId, guestSessionId);
+		String ownerColumn = userId != null ? "user_id" : "guest_session_id";
+		String sql = """
+				SELECT a.id, a.status, a.score, a.error_code, a.engine_version,
+				       r.id AS resume_id, rv.id AS resume_version_id, rv.version_no,
+				       jd.id AS job_description_id, jd.title AS job_description_title,
+				       a.created_at, a.finished_at
+				FROM analyses a
+				JOIN resume_versions rv ON rv.id = a.resume_version_id
+				JOIN resumes r ON r.id = rv.resume_id
+				JOIN job_descriptions jd ON jd.id = a.jd_id
+				WHERE r.%1$s = :ownerId
+				  AND jd.%1$s = :ownerId
+				  AND jd.is_template = FALSE
+				  %2$s
+				ORDER BY a.created_at DESC, a.id
+				LIMIT 100
+				""".formatted(ownerColumn, resumeId != null ? "AND r.id = :resumeId" : "");
+		var statement = jdbcClient.sql(sql)
+				.param("ownerId", userId != null ? userId : guestSessionId);
+		if (resumeId != null) {
+			statement = statement.param("resumeId", resumeId);
+		}
+		return statement
+				.query((resultSet, rowNumber) -> new Summary(
+						resultSet.getObject("id", UUID.class),
+						resultSet.getString("status"),
+						resultSet.getBigDecimal("score"),
+						resultSet.getString("error_code"),
+						resultSet.getString("engine_version"),
+						resultSet.getObject("resume_id", UUID.class),
+						resultSet.getObject("resume_version_id", UUID.class),
+						resultSet.getInt("version_no"),
+						resultSet.getObject("job_description_id", UUID.class),
+						resultSet.getString("job_description_title"),
+						resultSet.getTimestamp("created_at").toInstant(),
+						toInstant(resultSet.getTimestamp("finished_at"))))
+				.list();
 	}
 
 	private boolean inputsBelongToOwner(UUID userId, UUID guestSessionId, CreateRequest request) {

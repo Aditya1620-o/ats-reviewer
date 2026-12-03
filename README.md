@@ -60,7 +60,6 @@ Or from Git Bash, macOS, or Linux:
 ```
 
 Run the built JAR:
-7lttDb26zfutDYqR
 
 ```powershell
 java -jar target/ats-reviewer-backend-0.0.1-SNAPSHOT.jar
@@ -121,6 +120,8 @@ Use the access token as `Authorization: Bearer <access-token>`. Other API routes
 - Uploads require either a valid access token or a valid `guest_session` cookie. The response includes the resume and version IDs.
 - Files are stored privately in ImageKit. Configure `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_ENDPOINT`, and `IMAGEKIT_FOLDER` in `.env`.
 - The server checks the filename, media type, file signature, and whether the document can be parsed before storing it.
+- `GET /v1/resumes/{id}/versions/{versionId}/parsed` is the parser view: the plain text, sections and layout warnings the scoring engine reads from that version.
+- Layout warnings: `TWO_COLUMN_LAYOUT:<page>` and `IMAGE_ONLY_PAGE:<page>` for PDFs, `TABLE_LAYOUT` and `TEXT_BOXES` for DOCX, and `NO_TEXT_EXTRACTED` when nothing is readable. Two-column PDF pages are read one column at a time, and DOCX table text is included.
 
 ## Job descriptions
 
@@ -129,7 +130,7 @@ Use the access token as `Authorization: Bearer <access-token>`. Other API routes
 - `GET /v1/job-descriptions/{id}` returns one description owned by the current user or guest session.
 - `DELETE /v1/job-descriptions/{id}` deletes one description owned by the current user or guest session and returns `204 No Content`.
 - These endpoints require either a valid access token or a valid `guest_session` cookie. A request cannot read or delete another owner's description.
-- Flyway seeds an initial catalogue of Java, Python, AWS, and Docker, with common aliases; add future catalogue changes through new migrations. Creation returns `503` if the catalogue is empty.
+- Flyway seeds a catalogue of 223 technical skills with about 360 aliases (`V4__expand_skill_catalog.sql`), covering languages, frameworks, databases, cloud, DevOps, data, testing and cybersecurity. The dev profile's `schema-dev.sql` carries the same list. Add future catalogue changes through new migrations, and avoid aliases that are common English words (for example `excel` or `solid`), because job descriptions use them as verbs and adjectives. Creation returns `503` if the catalogue is empty.
 
 ## Analyses
 
@@ -137,7 +138,10 @@ Use the access token as `Authorization: Bearer <access-token>`. Other API routes
 - The resume version and job description must belong to the same authenticated account or guest session.
 - Repeating a request for the same resume version, job description, and engine version returns the existing analysis.
 - `GET /v1/analyses/{id}` returns the current status and, when available, the score and skill breakdown.
-- A scheduled worker claims queued analyses, parses the resume, scores it against the job description, and saves the result. Failed analyses retry up to three attempts.
+- `GET /v1/analyses` lists the owner's analyses, newest first, with the résumé version number and job title; add `?resume_id=...` to compare the versions of one résumé.
+- A scheduled worker claims queued analyses, parses the resume, scores it against the job description, and saves the score and its items in one transaction.
+- Storage and database errors retry up to three attempts. Inputs that can never succeed fail at once with a specific `error_code`: `UNREADABLE_FILE`, `NO_TEXT_EXTRACTED` (for example an image-only PDF) or `NO_SKILLS_IN_JOB_DESCRIPTION`.
+- A sweeper runs every minute and re-queues analyses left in `processing` for more than five minutes by a crashed worker (`TIMED_OUT`), failing them once all attempts are used.
 
 ## Shared reports
 
@@ -158,3 +162,26 @@ Set `VALKEY_URL` to a Valkey/Redis-compatible URL. Shared token buckets enforce 
 - The active consent notice is configured with `NOTICE_VERSION`.
 - `CONSENT_SUBJECT_PEPPER` protects the content-free subject hash stored in consent and audit records.
 - Guest creation rejects `age_confirmed_18: false` and stores no guest data.
+
+## Account deletion
+
+- `DELETE /v1/me` deletes the signed-in account: stored résumé files first, then résumés, versions, analyses, job descriptions and refresh tokens. Consent records are kept as content-free proof of consent, marked withdrawn and detached from the account. Returns `204 No Content`.
+
+## How scoring reads a résumé
+
+1. **Extract.** PDFBox gives every character with its position. Characters are grouped into lines from the top of the page down, and words are separated by their horizontal gaps, because many PDFs (LaTeX output in particular) contain no space characters. A page whose lines show a second, left-aligned column is read one column at a time. DOCX paragraphs and table cells are read in document order.
+2. **Find sections.** About 130 heading variants ("Internships", "Academic Projects", "Skills & Tools", letter-spaced "S K I L L S", and so on) start a section. Headings that are not scored, such as Certifications or Achievements, start an "other" section so their text is never credited to the projects above them.
+3. **Match and score.** Skills are matched through the alias table and scored as in the design: weight 3 for required and 1 for preferred; 1.0 when used in Experience or Projects, 0.6 when only listed elsewhere, 0 when missing.
+
+## Where the code differs from the design documents
+
+The documents in `docs/` describe the original plan. The code made these choices instead:
+
+| Design document | Code | Why |
+| --- | --- | --- |
+| Gradle | Maven with the wrapper | Simpler setup on Windows |
+| Argon2id password hashes | BCrypt (cost 12) | Built into Spring Security, no native library |
+| JobRunr background jobs | A `@Scheduled` worker with a database-backed queue, retries and a stuck-job sweeper | No extra dependency; the `analyses` table is the queue |
+| S3-compatible storage | ImageKit private files | Free tier without a card |
+| PyMuPDF / python-docx | Apache PDFBox / Apache POI | The backend is Java only |
+| Role templates via `GET /v1/jds` | Templates are built into the frontend and saved as the user's own job description | No shared, editable rows to secure |
