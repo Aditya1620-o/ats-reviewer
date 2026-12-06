@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: ats-reviewer-backend
+    runtime: docker
+    region: singapore
+    plan: 1c-2g
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SUPABASE_DB_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TURNSTILE_SECRET
+        sync: false
+      - key: TURNSTILE_ENABLED
+        value: "true"
+      - key: GUEST_COOKIE_SECURE
+        value: "true"
+      - key: IP_HASH_SALT
+        generateValue: true
+      - key: CONSENT_SUBJECT_PEPPER
+        generateValue: true
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: IMAGEKIT_PRIVATE_KEY
+        sync: false
+      - key: IMAGEKIT_URL_ENDPOINT
+        sync: false
+      - key: IMAGEKIT_FOLDER
+        value: resumes
+      - key: VALKEY_URL
+        fromService:
+          name: ats-reviewer-valkey
+          type: keyvalue
+          property: connectionString
+
+  - type: keyvalue
+    name: ats-reviewer-valkey
+    region: singapore
+    plan: free
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []

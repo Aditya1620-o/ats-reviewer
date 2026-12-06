@@ -89,6 +89,20 @@ The health endpoint will then be available at <http://localhost:8081/actuator/he
 
 The connection uses JDBC. Flyway applies the PostgreSQL schema from `src/main/resources/db/migration` at startup. Tests use an in-memory H2 database and do not require Supabase credentials; PostgreSQL migrations are disabled for the H2 test profile.
 
+## Deploy on Render
+
+The root `render.yaml` defines a Docker web service and a Render Key Value instance. In the Render Dashboard, choose **New > Blueprint**, connect this repository, and deploy the Blueprint. The web service uses a paid `1c-2g` plan so its scheduled analysis worker stays running; the Key Value instance uses the free plan.
+
+During the initial Blueprint setup, provide:
+
+- `SUPABASE_DB_URL`: the JDBC session-pooler URL described above.
+- `GOOGLE_CLIENT_ID`: the frontend's Google OAuth client ID (needed for Google sign-in).
+- `TURNSTILE_SECRET`: the Cloudflare Turnstile secret key.
+- `CORS_ALLOWED_ORIGINS`: the frontend origin, such as `https://your-site.pages.dev` (comma-separated origins if there is more than one; do not include paths or trailing slashes).
+- `IMAGEKIT_PRIVATE_KEY` and `IMAGEKIT_URL_ENDPOINT`: the ImageKit credentials/configuration described under [Resume uploads](#resume-uploads).
+
+Render generates `JWT_SECRET`, `IP_HASH_SALT`, and `CONSENT_SUBJECT_PEPPER`. The Blueprint connects the service to its managed Valkey-compatible Key Value instance and enables secure guest cookies. After deployment, check `https://<your-service>.onrender.com/actuator/health`.
+
 ## Authentication
 
 Set `JWT_SECRET` in `.env` to a Base64-encoded random secret containing at least 32 bytes before starting the server. For example, generate one with `openssl rand -base64 32`. Access tokens last 15 minutes by default; refresh tokens last 14 days. Override these values with `ACCESS_TOKEN_TTL_MIN` and `REFRESH_TOKEN_TTL_DAYS`.
