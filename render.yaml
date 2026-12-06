@@ -3,7 +3,7 @@ services:
     name: ats-reviewer-backend
     runtime: docker
     region: singapore
-    plan: 1c-2g
+    plan: free
     healthCheckPath: /actuator/health
     envVars:
       - key: SUPABASE_DB_URL

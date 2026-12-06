@@ -91,7 +91,7 @@ The connection uses JDBC. Flyway applies the PostgreSQL schema from `src/main/re
 
 ## Deploy on Render
 
-The root `render.yaml` defines a Docker web service and a Render Key Value instance. In the Render Dashboard, choose **New > Blueprint**, connect this repository, and deploy the Blueprint. The web service uses a paid `1c-2g` plan so its scheduled analysis worker stays running; the Key Value instance uses the free plan.
+The root `render.yaml` defines a Docker web service and a Render Key Value instance. In the Render Dashboard, choose **New > Blueprint**, connect this repository, and deploy the Blueprint. Both services use Render's free plan. Free web services spin down after 15 minutes without inbound traffic and can take about a minute to wake; scheduled analysis jobs do not run while the backend is asleep. Free Key Value is in-memory only, so rate-limit state is lost whenever it restarts. These limitations make the free setup suitable for testing or a hobby deployment, not production.
 
 During the initial Blueprint setup, provide:
 
